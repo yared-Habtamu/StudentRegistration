@@ -1,0 +1,1 @@
+create index applications_department_code_idx on public.applications (department_code, created_at desc);

@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798030319297,
+      "tag": "0000_create_sras_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798030333579,
+      "tag": "0001_index_application_department",
+      "breakpoints": true
+    }
+  ]
+}
