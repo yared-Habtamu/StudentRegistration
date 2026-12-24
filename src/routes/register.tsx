@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { AuthForm } from "@/components/auth-form";
+export const Route = createFileRoute("/register")({ head: () => ({ meta: [{ title: "Create account · SRAS" }, { name: "description", content: "Create your applicant account and begin registration." }, { property: "og:title", content: "Create account · SRAS" }, { property: "og:description", content: "Begin your AASTU registration journey." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" }] }), component: () => <AuthForm register /> });

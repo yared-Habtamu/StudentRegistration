@@ -15,6 +15,13 @@
       "when": 1798030333579,
       "tag": "0001_index_application_department",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798116078517,
+      "tag": "0002_harden_registration_rules",
+      "breakpoints": true
     }
   ]
 }

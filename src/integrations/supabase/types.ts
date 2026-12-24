@@ -424,6 +424,7 @@ export type Database = {
         Returns: boolean
       }
       mock_pay_application: { Args: { app_id: string }; Returns: string }
+      report_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       review_application: {
         Args: { action: string; app_id: string; decision_comment?: string }
         Returns: undefined
