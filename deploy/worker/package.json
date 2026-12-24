@@ -1,0 +1,12 @@
+{
+  "name": "sras-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node worker.mjs"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.9",
+    "nodemailer": "^7.0.10"
+  }
+}

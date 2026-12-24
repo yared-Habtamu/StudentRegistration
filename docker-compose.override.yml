@@ -1,0 +1,207 @@
+x-local-supabase: &local-supabase
+  JWT_SECRET: super-secret-jwt-token-with-at-least-32-characters-long
+  POSTGRES_PASSWORD: postgres
+  POSTGRES_DB: postgres
+  ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.3V6X6tpSrO2jmbPkJXtFVJqsy-r2ZmOC0yIBab7JIfE
+  SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.u6AvOyFmEGcqSl18oKCgtPTHixM0wSefgiw7B57h6zM
+
+services:
+  app:
+    ports: []
+    build:
+      args:
+        VITE_SUPABASE_PROJECT_ID: sras-local
+        VITE_SUPABASE_URL: http://localhost:8080
+        VITE_SUPABASE_PUBLISHABLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.3V6X6tpSrO2jmbPkJXtFVJqsy-r2ZmOC0yIBab7JIfE
+    environment:
+      SUPABASE_PROJECT_ID: sras-local
+      VITE_SUPABASE_PROJECT_ID: sras-local
+      VITE_SUPABASE_URL: http://localhost:8080
+      VITE_SUPABASE_PUBLISHABLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.3V6X6tpSrO2jmbPkJXtFVJqsy-r2ZmOC0yIBab7JIfE
+      SUPABASE_URL: http://nginx:80
+      SUPABASE_PUBLISHABLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.3V6X6tpSrO2jmbPkJXtFVJqsy-r2ZmOC0yIBab7JIfE
+      SUPABASE_SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.u6AvOyFmEGcqSl18oKCgtPTHixM0wSefgiw7B57h6zM
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-sras}:${RABBITMQ_PASS:-sras}@rabbitmq:5672
+      RABBITMQ_QUEUE: sras.jobs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_started
+      auth:
+        condition: service_healthy
+      rest:
+        condition: service_started
+      storage:
+        condition: service_started
+
+  db:
+    image: supabase/postgres:15.20.0.013
+    restart: unless-stopped
+    environment:
+      <<: *local-supabase
+      POSTGRES_HOST: /var/run/postgresql
+      JWT_EXP: "3600"
+    volumes:
+      - sras-db-data:/var/lib/postgresql/data
+      - ./deploy/db-roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth:
+    image: supabase/gotrue:v2.200.0
+    restart: unless-stopped
+    environment:
+      <<: *local-supabase
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://localhost:8080
+      GOTRUE_SITE_URL: http://localhost:8080
+      GOTRUE_URI_ALLOW_LIST: http://localhost:8080/**,http://localhost:3000/**
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:postgres@db:5432/postgres
+      GOTRUE_JWT_SECRET: super-secret-jwt-token-with-at-least-32-characters-long
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_ISSUER: http://localhost:8080
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_SMTP_ADMIN_EMAIL: sras@localhost
+      GOTRUE_SMTP_HOST: mailpit
+      GOTRUE_SMTP_PORT: "1025"
+      GOTRUE_SMTP_SENDER_NAME: SRAS
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9999/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    environment:
+      PGRST_DB_URI: postgres://authenticator:postgres@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,storage
+      PGRST_DB_EXTRA_SEARCH_PATH: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: super-secret-jwt-token-with-at-least-32-characters-long
+    depends_on:
+      db:
+        condition: service_healthy
+
+  storage:
+    image: supabase/storage-api:v1.112.8
+    restart: unless-stopped
+    environment:
+      <<: *local-supabase
+      ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoiYW5vbiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.3V6X6tpSrO2jmbPkJXtFVJqsy-r2ZmOC0yIBab7JIfE
+      SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNyYXMtbG9jYWwiLCJyb2xlIjoic2VydmljZV9yb2xlIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.u6AvOyFmEGcqSl18oKCgtPTHixM0wSefgiw7B57h6zM
+      AUTH_JWT_SECRET: super-secret-jwt-token-with-at-least-32-characters-long
+      DATABASE_URL: postgres://supabase_storage_admin:postgres@db:5432/postgres
+      STORAGE_PUBLIC_URL: http://localhost:8080/storage/v1
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      FILE_SIZE_LIMIT: "52428800"
+      TENANT_ID: stub
+      REGION: local
+    volumes:
+      - sras-storage-data:/var/lib/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  db-init:
+    image: supabase/postgres:15.20.0.013
+    restart: "no"
+    environment:
+      PGPASSWORD: postgres
+    volumes:
+      - ./drizzle/migrations:/migrations:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        for f in /migrations/000*.sql; do
+          psql -h db -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$$f"
+        done
+        psql -h db -U postgres -d postgres -v ON_ERROR_STOP=1 -c "insert into storage.buckets (id, name, public) values ('application-documents', 'application-documents', false) on conflict do nothing;"
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:4.1.2-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-sras}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-sras}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "${DEV_BIND_HOST:-127.0.0.1}:${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "${DEV_BIND_HOST:-127.0.0.1}:${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - sras-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/worker/Dockerfile
+    restart: unless-stopped
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-sras}:${RABBITMQ_PASS:-sras}@rabbitmq:5672
+      RABBITMQ_QUEUE: sras.jobs
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM: sras@localhost
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+volumes:
+  sras-db-data:
+  sras-storage-data:
+  sras-rabbitmq-data:
