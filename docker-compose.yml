@@ -37,6 +37,10 @@ services:
       start_period: 10s
       retries: 3
     depends_on:
+      db-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
       mailpit:
         condition: service_healthy
 
@@ -57,3 +61,118 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+
+  nginx:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_started
+      auth:
+        condition: service_healthy
+      rest:
+        condition: service_started
+      storage:
+        condition: service_started
+
+  db:
+    image: supabase/postgres:15.20.0.013
+    restart: unless-stopped
+    volumes:
+      - sras-db-data:/var/lib/postgresql/data
+      - ./deploy/db-roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth:
+    image: supabase/gotrue:v2.200.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9999/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+
+  storage:
+    image: supabase/storage-api:v1.112.8
+    restart: unless-stopped
+    volumes:
+      - sras-storage-data:/var/lib/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  db-init:
+    image: supabase/postgres:15.20.0.013
+    restart: "no"
+    volumes:
+      - ./drizzle/migrations:/migrations:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        for f in /migrations/000*.sql; do
+          psql -h db -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$$f"
+        done
+        psql -h db -U postgres -d postgres -v ON_ERROR_STOP=1 -c "insert into storage.buckets (id, name, public) values ('application-documents', 'application-documents', false) on conflict do nothing;"
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:4.1.2-management-alpine
+    restart: unless-stopped
+    ports:
+      - "${DEV_BIND_HOST:-127.0.0.1}:${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "${DEV_BIND_HOST:-127.0.0.1}:${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - sras-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/worker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+volumes:
+  sras-db-data:
+  sras-storage-data:
+  sras-rabbitmq-data:
